@@ -7,6 +7,8 @@ Responsive English/Odia public website with activity gallery, YouTube embeds, ev
 - Publish directory: repository root (`.`)
 - Functions directory: `functions`
 - Node 20+
+- Build command: `npm run build`; publish directory: `dist` (server functions remain outside the published directory)
+- GitHub Actions validates JavaScript syntax and builds the static site on pushes and pull requests.
 - Dependency: `@netlify/blobs`
 
 ## Required Netlify environment variables
