@@ -1,6 +1,7 @@
 import { getStore } from "@netlify/blobs";
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
-const store=()=>getStore({name:"foundation-data",consistency:"strong"});
+const context=(process.env.CONTEXT||"production").replace(/[^a-z0-9-]/gi,"").slice(0,16) || "production";
+const store=()=>getStore({name:"foundation-"+context+"-data",consistency:"strong"});
 const json=(statusCode,body,headers={})=>({statusCode,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff",...headers},body:JSON.stringify(body)});
 const bodyOf=e=>{try{return JSON.parse(e.body||"{}")}catch{return {}}};
 const secret=()=>process.env.SESSION_SECRET||"";
@@ -25,18 +26,21 @@ async function sendMail(item,pdf){
  if(!r.ok)throw new Error("Email provider returned "+r.status);return {sent:true};
 }
 export default async function handler(event){
+ if((event.body||"").length>7500000)return json(413,{error:"Request is too large."});
  const method=event.httpMethod;let path=event.path||"/";const at=path.indexOf("/api");if(at>=0)path=path.slice(at+4)||"/";
  if(method==="OPTIONS")return {statusCode:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"content-type,authorization","access-control-allow-methods":"GET,POST,PUT,OPTIONS"},body:""};
  if(path==="/health"&&method==="GET")return json(200,{ok:true,service:"Sebhak Sangathan Foundation API"});
  if(path==="/content"&&method==="GET")return json(200,{...defaults,...(await read("content",{}))});
  const mm=path.match(/^\/media\/([a-f0-9]{24})$/);
- if(mm&&method==="GET"){const k="media/"+mm[1],blob=await (await store()).get(k,{type:"arrayBuffer"}),meta=await (await store()).getMetadata(k);if(!blob)return json(404,{error:"Image not found."});return {statusCode:200,headers:{"content-type":meta?.metadata?.contentType||"application/octet-stream","cache-control":"public, max-age=31536000, immutable","x-content-type-options":"nosniff"},body:Buffer.from(blob).toString("base64"),isBase64Encoded:true}}
+ if(mm&&method==="GET"){const k="media/"+mm[1],entry=await (await store()).getWithMetadata(k,{type:"arrayBuffer"});if(!entry?.data)return json(404,{error:"Image not found."});return {statusCode:200,headers:{"content-type":entry.metadata?.contentType||"application/octet-stream","cache-control":"public, max-age=31536000, immutable","x-content-type-options":"nosniff"},body:Buffer.from(entry.data).toString("base64"),isBase64Encoded:true}}
  if(path==="/submit"&&method==="POST"){
   const b=bodyOf(event),kind=clean(b.kind,20);if(!["contact","volunteer","donation"].includes(kind))return json(400,{error:"Invalid submission type."});
+  if(clean(b.website,200))return json(201,{ok:true,message:"Thank you. Your details were received."});
+  if(!(b.consent===true||b.consent==="yes"))return json(400,{error:"Please confirm the privacy notice before submitting."});
   const req=kind==="donation"?["name","amount","paymentReference","phone"]:kind==="volunteer"?["name","phone"]:["name","message"];if(req.some(k=>!clean(b[k],300)))return json(400,{error:"Please complete all required fields."});
   if(kind==="donation"&&(!Number.isFinite(Number(b.amount))||Number(b.amount)<=0))return json(400,{error:"Enter a valid donation amount."});
   const data=Object.fromEntries(["name","phone","email","message","amount","paymentDate","paymentReference"].filter(k=>b[k]!==undefined).map(k=>[k,clean(b[k],k==="message"?2000:300)]));
-  const item={id:randomBytes(12).toString("hex"),kind,status:kind==="donation"?"PENDING":"NEW",createdAt:new Date().toISOString(),data};const all=await read("submissions",[]);all.unshift(item);await write("submissions",all.slice(0,5000));return json(201,{ok:true,message:kind==="donation"?"Your details were received. The Foundation will verify the transfer before marking it verified.":"Thank you. Your submission has been received.",id:item.id});
+  data.consent=true;const item={id:randomBytes(12).toString("hex"),kind,status:kind==="donation"?"PENDING":"NEW",createdAt:new Date().toISOString(),data};const all=await read("submissions",[]);all.unshift(item);await write("submissions",all.slice(0,5000));return json(201,{ok:true,message:kind==="donation"?"Your details were received. The Foundation will verify the transfer before marking it verified.":"Thank you. Your submission has been received.",id:item.id});
  }
  if(path==="/admin/login"&&method==="POST"){const cfg=process.env.ADMIN_PASSWORD,pass=String(bodyOf(event).password||"");if(!cfg||!secret()||pass.length!==cfg.length)return json(401,{error:"Administrator access is not configured or the password is incorrect."});const a=Buffer.from(pass),b=Buffer.from(cfg);if(!timingSafeEqual(a,b))return json(401,{error:"Incorrect administrator password."});return json(200,{token:makeToken(),expiresIn:28800})}
  if(path.startsWith("/admin/")){
