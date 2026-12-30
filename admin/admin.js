@@ -1,8 +1,60 @@
-const $=s=>document.querySelector(s);let token=localStorage.getItem("ssf-admin-token")||"";const api=async(path,opts={})=>{const r=await fetch("/api"+path,{...opts,headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{}),...(opts.headers||{})}});const j=await r.json();if(!r.ok)throw Error(j.error||"Request failed");return j};function show(){ $("#login").hidden=!!token;$("#dash").hidden=!token;if(token)refresh()}
-$("#loginForm").addEventListener("submit",async e=>{e.preventDefault();try{const j=await api("/admin/login",{method:"POST",body:JSON.stringify({password:new FormData(e.target).get("password")})});token=j.token;localStorage.setItem("ssf-admin-token",token);$("#loginMsg").textContent="";show()}catch(x){$("#loginMsg").textContent=x.message}});
-$("#logout").onclick=()=>{token="";localStorage.removeItem("ssf-admin-token");show()};document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{document.querySelectorAll("#dash>section").forEach(x=>x.hidden=true);$("#"+b.dataset.tab).hidden=false});
-async function refresh(){try{const j=await api("/admin/submissions");$("#items").innerHTML=j.items.map(x=>'<article class="item"><b>'+safe(x.kind.toUpperCase())+' · '+safe(x.status)+'</b><br><small>'+safe(x.createdAt)+'</small><pre>'+safe(JSON.stringify(x.data,null,2))+'</pre><button data-id="'+safe(x.id)+'" data-status="REVIEWED">Mark reviewed</button>'+(x.kind==="donation"?'<button data-id="'+safe(x.id)+'" data-status="VERIFIED">Verify donation</button><button data-id="'+safe(x.id)+'" data-status="REJECTED">Reject</button>':"")+'</article>').join("")||"<p>No submissions yet.</p>";$("#items").querySelectorAll("button").forEach(b=>b.onclick=async()=>{await api("/admin/submission",{method:"PUT",body:JSON.stringify({id:b.dataset.id,status:b.dataset.status})});refresh()})}catch(e){$("#items").textContent=e.message}}
-function safe(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-$("#refresh").onclick=refresh;$("#save").onclick=async()=>{try{await api("/admin/content",{method:"PUT",body:JSON.stringify({mission:$("#mission").value,vision:$("#vision").value,gallery:$("#gallery").value.split(/\n/).filter(Boolean).map(url=>({url})),videos:$("#videos").value.split(/\n/).filter(Boolean).map(url=>({url}))})});$("#saveMsg").textContent="Saved."}catch(e){$("#saveMsg").textContent=e.message}};
-async function loadEditor(){try{const d=await api("/content");$("#mission").value=d.mission||"";$("#vision").value=d.vision||"";$("#gallery").value=(d.gallery||[]).map(x=>x.url).join("\n");$("#videos").value=(d.videos||[]).map(x=>x.url).join("\n")}catch(e){$("#saveMsg").textContent=e.message}}
-show();loadEditor();
+const $ = selector => document.querySelector(selector);
+let token = sessionStorage.getItem("ssf-admin-token") || "";
+const api = async (path, options = {}) => {
+  const response = await fetch("/api" + path, {...options,headers:{"content-type":"application/json",...(token ? {authorization:"Bearer " + token} : {}),...(options.headers || {})}});
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Request failed");
+  return result;
+};
+const safe = value => String(value ?? "").replace(/[&<>"']/g,c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function show() { $("#login").hidden = !!token; $("#dash").hidden = !token; if (token) { refresh(); loadEditor(); } }
+$("#loginForm").addEventListener("submit", async event => {
+  event.preventDefault(); $("#loginMsg").textContent = "Signing in…";
+  try {
+    const result = await api("/admin/login",{method:"POST",body:JSON.stringify({password:new FormData(event.target).get("password")})});
+    token = result.token; sessionStorage.setItem("ssf-admin-token",token); $("#loginMsg").textContent = ""; show();
+  } catch (error) { $("#loginMsg").textContent = error.message; }
+});
+$("#logout").onclick = () => { token = ""; sessionStorage.removeItem("ssf-admin-token"); show(); };
+document.querySelectorAll("[data-tab]").forEach(button => button.onclick = () => {
+  document.querySelectorAll("#dash>section").forEach(section => section.hidden = true);
+  $("#" + button.dataset.tab).hidden = false;
+});
+async function refresh() {
+  try {
+    const result = await api("/admin/submissions");
+    $("#items").innerHTML = result.items.map(item => '<article class="item"><b>' + safe(item.kind.toUpperCase()) + ' · ' + safe(item.status) + '</b><br><small>' + safe(item.createdAt) + ' · Ref: ' + safe(item.id) + '</small><pre>' + safe(JSON.stringify(item.data,null,2)) + '</pre><label>Update status <select data-id="' + safe(item.id) + '"><option ' + (item.status==="NEW"?"selected":"") + '>NEW</option><option ' + (item.status==="REVIEWED"?"selected":"") + '>REVIEWED</option><option ' + (item.status==="PENDING"?"selected":"") + '>PENDING</option><option ' + (item.status==="VERIFIED"?"selected":"") + '>VERIFIED</option><option ' + (item.status==="REJECTED"?"selected":"") + '>REJECTED</option></select></label></article>').join("") || "<p>No submissions yet.</p>";
+    $("#items").querySelectorAll("select").forEach(select => select.onchange = async () => {
+      try { await api("/admin/submission",{method:"PUT",body:JSON.stringify({id:select.dataset.id,status:select.value})}); $("#refreshMsg").textContent = "Status updated."; }
+      catch (error) { $("#refreshMsg").textContent = error.message; }
+    });
+  } catch (error) { $("#items").textContent = error.message; }
+}
+const lines = text => text.split("\n").map(x => x.trim()).filter(Boolean);
+function parseRows(text, fields) {
+  return lines(text).map(line => { const parts = line.split("|").map(x => x.trim()); return Object.fromEntries(fields.map((field,index) => [field,parts[index] || ""])); });
+}
+async function loadEditor() {
+  try {
+    const data = await api("/content");
+    $("#mission").value = data.mission || ""; $("#vision").value = data.vision || "";
+    $("#activities").value = (data.activities || []).map(x => [x.title,x.description,x.icon || ""].join(" | ")).join("\n");
+    $("#gallery").value = (data.gallery || []).map(x => [x.url,x.alt || ""].join(" | ")).join("\n");
+    $("#events").value = (data.events || []).map(x => [x.title,x.date,x.description].join(" | ")).join("\n");
+    $("#videos").value = (data.videos || []).map(x => [x.url,x.title || ""].join(" | ")).join("\n");
+  } catch (error) { $("#saveMsg").textContent = error.message; }
+}
+$("#refresh").onclick = refresh;
+$("#save").onclick = async () => {
+  $("#saveMsg").textContent = "Saving…";
+  const content = {
+    mission:$("#mission").value,vision:$("#vision").value,
+    activities:parseRows($("#activities").value,["title","description","icon"]),
+    gallery:parseRows($("#gallery").value,["url","alt"]),
+    events:parseRows($("#events").value,["title","date","description"]),
+    videos:parseRows($("#videos").value,["url","title"])
+  };
+  try { await api("/admin/content",{method:"PUT",body:JSON.stringify(content)}); $("#saveMsg").textContent = "Website content saved."; }
+  catch (error) { $("#saveMsg").textContent = error.message; }
+};
+show();
