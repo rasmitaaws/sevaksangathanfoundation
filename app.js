@@ -1,5 +1,60 @@
-const $=s=>document.querySelector(s);$("#year").textContent=new Date().getFullYear();$("#menu").addEventListener("click",()=>$("#nav").classList.toggle("open"));
-let language="en";$("#lang").addEventListener("click",()=>{language=language==="en"?"or":"en";document.documentElement.lang=language;document.querySelectorAll("[data-en]").forEach(el=>el.textContent=el.dataset[language]);$("#lang").textContent=language==="en"?"ଓଡ଼ିଆ":"English";});
-async function loadContent(){try{const r=await fetch("/api/content");if(!r.ok)return;const d=await r.json();if(d.mission)$("#mission").textContent=d.mission;if(d.vision)$("#vision").textContent=d.vision;const g=$("#galleryGrid");if(d.gallery?.length){g.innerHTML=d.gallery.map(x=>'<img loading="lazy" src="'+esc(x.url)+'" alt="'+esc(x.alt||"Foundation activity")+'">').join("")}const ev=$("#eventGrid");if(ev&&d.events?.length){ev.innerHTML=d.events.map(x=>`<article><span>📅</span><h3>${esc(x.title||"Foundation update")}</h3><p>${esc(x.date||"")}</p><p>${esc(x.description||"")}</p></article>`).join("")}const v=$("#videoGrid");if(d.videos?.length){v.innerHTML=d.videos.map(x=>{const id=String(x.url||"").match(/(?:youtu\.be\/|v=|embed\/)([\w-]{11})/);return id?'<iframe class="video" loading="lazy" src="https://www.youtube-nocookie.com/embed/'+id[1]+'" title="Foundation video" allowfullscreen></iframe>':""}).join("")}}catch(e){console.warn("Content unavailable",e)}}
-function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-document.querySelectorAll("form[data-kind]").forEach(form=>form.addEventListener("submit",async e=>{e.preventDefault();const btn=form.querySelector("button[type=submit],button:not([type])"),out=form.querySelector(".form-result");btn.disabled=true;out.textContent="Sending…";const data=Object.fromEntries(new FormData(form));data.kind=form.dataset.kind;try{const r=await fetch("/api/submit",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});const j=await r.json();if(!r.ok)throw Error(j.error||"Unable to submit");out.textContent=j.message;form.reset()}catch(err){out.textContent=err.message+" Please try again or contact the Foundation directly."}finally{btn.disabled=false}}));loadContent();
+const $ = (s) => document.querySelector(s);
+$("#year").textContent = new Date().getFullYear();
+$("#menu").addEventListener("click", () => $("#nav").classList.toggle("open"));
+
+let language = "en";
+$("#lang").addEventListener("click", () => {
+  language = language === "en" ? "or" : "en";
+  document.documentElement.lang = language;
+  document.querySelectorAll("[data-en]").forEach(el => { el.textContent = el.dataset[language]; });
+  $("#lang").textContent = language === "en" ? "ଓଡ଼ିଆ" : "English";
+});
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function youtubeId(value) {
+  try {
+    const u = new URL(value);
+    if (u.hostname.includes("youtu.be")) return u.pathname.slice(1).match(/[\w-]{11}/)?.[0] || "";
+    return u.searchParams.get("v") || u.pathname.match(/\/embed\/([\w-]{11})/)?.[1] || "";
+  } catch { return ""; }
+}
+function renderCards(selector, items, emptyText, render) {
+  const node = $(selector); if (!node) return;
+  node.innerHTML = items?.length ? items.map(render).join("") : '<p class="empty">' + esc(emptyText) + '</p>';
+}
+async function loadContent() {
+  try {
+    const response = await fetch("/api/content", {headers:{"accept":"application/json"}});
+    if (!response.ok) return;
+    const data = await response.json();
+    if (data.mission) $("#mission").textContent = data.mission;
+    if (data.vision) $("#vision").textContent = data.vision;
+    if (Array.isArray(data.gallery) && data.gallery.length) {
+      $("#galleryGrid").innerHTML = data.gallery.map(item => '<img loading="lazy" src="' + esc(item.url) + '" alt="' + esc(item.alt || "Foundation activity") + '">').join("");
+    }
+    renderCards("#activities", data.activities, "Our activity updates will be published here.", item =>
+      '<article><span>' + esc(item.icon || "✦") + '</span><h3>' + esc(item.title) + '</h3><p>' + esc(item.description) + '</p></article>');
+    renderCards("#eventGrid", data.events, "Updates will be posted here.", item =>
+      '<article><span>📅</span><h3>' + esc(item.title) + '</h3><p>' + esc(item.date) + '</p><p>' + esc(item.description) + '</p></article>');
+    renderCards("#videoGrid", data.videos, "Our YouTube videos will be listed here.", item => {
+      const id = youtubeId(item.url);
+      return id ? '<iframe class="video" loading="lazy" src="https://www.youtube-nocookie.com/embed/' + esc(id) + '" title="' + esc(item.title || "Foundation video") + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>' : "";
+    });
+  } catch (error) { console.warn("Public content could not be loaded", error); }
+}
+document.querySelectorAll("form[data-kind]").forEach(form => form.addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = form.querySelector("button"), output = form.querySelector(".form-result");
+  button.disabled = true; output.textContent = "Sending…";
+  const data = Object.fromEntries(new FormData(form)); data.kind = form.dataset.kind;
+  try {
+    const response = await fetch("/api/submit", {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Unable to submit");
+    output.textContent = result.message || "Thank you. Your details were received.";
+    form.reset();
+  } catch (error) { output.textContent = error.message + " You may contact the Foundation directly."; }
+  finally { button.disabled = false; }
+}));
+loadContent();
